@@ -186,7 +186,7 @@ The public-safe workflow has three levels:
 
 Current verification:
 
-- Local suite: `138 passed`.
+- Local suite: `147 passed` after adding regression tests. Previous baseline: `138 passed`.
 - Docker image: `docker build -t itch-data-pipeline:test .` succeeds.
 - Docker test runtime supports pytest, healthcheck, and raw-data safety checks
   without bundled raw Nasdaq data.

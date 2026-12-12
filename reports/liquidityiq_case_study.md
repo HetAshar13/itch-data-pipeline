@@ -79,12 +79,12 @@ LiquidityIQ exists because the lower layers already provide trusted artifacts:
 The public repo includes proof that the upstream pipeline processed real Iris
 HPC workloads:
 
-- `29,156,757` SPY messages scanned until EOF.
+- `29,156,757` feed messages scanned until EOF in the SPY job.
 - `614,578` SPY LOB snapshots.
 - `535,626` 10M multi-symbol LOB snapshots across SPY, QQQ, and IWM.
 - `1,000,000` message-event rows.
 - `796,151` order-event rows.
-- `138` local tests.
+- `147` local tests (previous baseline 138).
 
 ## Limitations
 

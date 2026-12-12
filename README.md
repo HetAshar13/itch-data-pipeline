@@ -1,4 +1,4 @@
-# HPC Market Data Engineering Pipeline for Reliable ITCH Processing
+# Nasdaq ITCH order books and LiquidityIQ
 
 [![CI](https://github.com/HetAshar13/itch-data-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/HetAshar13/itch-data-pipeline/actions/workflows/ci.yml)
 
@@ -20,6 +20,13 @@ visible price in this snapshot. [Check the five quantities](data_fixtures/liquid
 
 ![Execution Cost Lab with a synthetic QQQ buy of 50,000 shares and 42,500 shares visible](reports/linkedin_assets/liquidityiq_execution_cost_lab.png)
 
+[Watch the 40-second walkthrough (MP4)](https://raw.githubusercontent.com/HetAshar13/itch-data-pipeline/main/reports/linkedin_assets/liquidityiq.mp4) · [See the 25,000-share order](reports/linkedin_assets/liquidityiq_partial.png)
+
+Try **25,000** in the Execution Cost Lab. The first three levels supply
+22,500 shares. The fourth supplies the remaining 2,500. With **50,000**
+selected, the estimate of 2.92 basis points above midpoint applies only
+to the 42,500 shares with visible prices.
+
 The Streamlit app reads a synthetic snapshot for this example. The separate
 Iris SPY run used licensed market data. Its [run manifest](evidence/lob_spy_until_eof_5406828/lob_manifest_SPY_2019-12-30_until_eof_5406828.json)
 records the end of the input file. Its [validation report](evidence/lob_spy_until_eof_5406828/lob_validation_SPY_2019-12-30_until_eof_5406828.json)
@@ -36,7 +43,7 @@ row counts and a best bid at or below the best ask in two-sided snapshots.
 | Message-event dataset | `1,000,000` parsed ITCH message rows |
 | Order-event dataset | `796,151` order-event rows |
 | Validation | Message, order, and LOB artifacts passed structural/sanity checks |
-| Test suite | `138` passing tests |
+| Test suite | `147` passing tests (previous baseline 138) |
 | Runtime proof | Docker test runtime, GitHub Actions CI, Iris SLURM logs |
 | Data safety | Raw Nasdaq data and large Parquet outputs excluded from Git |
 
@@ -66,6 +73,13 @@ or data mutation.
   10,000-unit scale for display.
 - Manifests, summaries and validation reports let reviewers inspect the Iris
   runs while the licensed feed and generated Parquet stay private.
+
+In local mode the lab takes the newest observation, using sequence number
+and then snapshot number to resolve timestamp ties. An earlier two-sided
+quote is labelled separately when relevant. Missing order events leave
+activity unavailable. Events without a symbol are counted separately and
+the app withholds affected ratios. A validation pass requires a matching
+run, dataset, date, symbol and row count with a current report.
 
 ## Data Products
 
@@ -110,6 +124,7 @@ pip install -r requirements.txt
 pip install -e .
 python -m pytest
 python -m itch_data_pipeline.cli healthcheck
+python -m streamlit run app/streamlit_app.py
 ```
 
 ### Docker
@@ -147,7 +162,7 @@ Excluded from Git:
 - [Data Contracts](docs/DATA_CONTRACTS.md)
 - [Reproducibility Guide](docs/REPRODUCIBILITY.md)
 - [Operations Runbook](docs/OPERATIONS_RUNBOOK.md)
-- [Professor Showcase Guide](docs/PROFESSOR_SHOWCASE_GUIDE.md)
+- [Academic appendix and private demonstration guide](docs/PROFESSOR_SHOWCASE_GUIDE.md)
 - [Decisions Log](docs/DECISIONS.md)
 
 ## Limitations

@@ -1,573 +1,286 @@
-from __future__ import annotations
+"""Read-only exploration of five visible levels. No feed access."""
 
+from html import escape
+from pathlib import Path
+import re
+
+import duckdb
 import pandas as pd
 import streamlit as st
 
 from itch_data_pipeline.analytics.liquidityiq import (
-    PRICE_SCALE,
     liquidityiq_from_artifacts,
     load_liquidityiq_demo,
     simulate_visible_book_cost,
 )
 
-
 st.set_page_config(
-    page_title="LiquidityIQ",
-    layout="wide",
+    page_title="LiquidityIQ", layout="wide", initial_sidebar_state="collapsed"
 )
-
-
-def _inject_theme() -> None:
-    st.markdown(
-        """
-<style>
-:root {
-  --liq-bg: #070a0f;
-  --liq-panel: #10151f;
-  --liq-panel-2: #151c29;
-  --liq-line: #253042;
-  --liq-text: #edf3ff;
-  --liq-muted: #9aa8bd;
-  --liq-cyan: #39d0ff;
-  --liq-green: #6ef2a0;
-  --liq-amber: #f2c96b;
-  --liq-red: #ff6b7a;
-}
-
-.stApp {
-  background: var(--liq-bg);
-  color: var(--liq-text);
-}
-
-[data-testid="stHeader"] {
-  background: transparent;
-}
-
-[data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu {
-  visibility: hidden;
-}
-
-[data-testid="stSidebar"] {
-  background: #0b1018;
-  border-right: 1px solid var(--liq-line);
-}
-
-[data-testid="stSidebar"] * {
-  color: var(--liq-text);
-}
-
-.block-container {
-  padding-top: 2rem;
-  padding-bottom: 3rem;
-  max-width: 1500px;
-}
-
-h1, h2, h3 {
-  letter-spacing: 0;
-}
-
-.hero {
-  border: 1px solid var(--liq-line);
-  background: linear-gradient(135deg, #0b111b 0%, #101726 55%, #0b1118 100%);
-  border-radius: 8px;
-  padding: 28px 30px;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  color: var(--liq-cyan);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08rem;
-  text-transform: uppercase;
-  margin-bottom: 8px;
-}
-
-.hero-title {
-  color: var(--liq-text);
-  font-size: clamp(2.1rem, 5vw, 4.3rem);
-  line-height: 0.98;
-  font-weight: 800;
-  margin: 0;
-}
-
-.hero-subtitle {
-  color: var(--liq-muted);
-  font-size: 1.05rem;
-  line-height: 1.6;
-  max-width: 880px;
-  margin-top: 16px;
-  margin-bottom: 0;
-}
-
-.pill-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.pill {
-  border: 1px solid var(--liq-line);
-  background: #0c131d;
-  color: var(--liq-muted);
-  padding: 6px 10px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 650;
-}
-
-.metric-card {
-  border: 1px solid var(--liq-line);
-  background: var(--liq-panel);
-  border-radius: 8px;
-  padding: 17px 18px;
-  min-height: 112px;
-}
-
-.metric-label {
-  color: var(--liq-muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06rem;
-}
-
-.metric-value {
-  color: var(--liq-text);
-  font-size: clamp(1.28rem, 2.2vw, 1.72rem);
-  line-height: 1.15;
-  font-weight: 800;
-  margin-top: 10px;
-  word-break: keep-all;
-}
-
-.metric-note {
-  color: var(--liq-muted);
-  font-size: 0.82rem;
-  margin-top: 8px;
-}
-
-.panel {
-  border: 1px solid var(--liq-line);
-  background: var(--liq-panel);
-  border-radius: 8px;
-  padding: 18px;
-  margin-top: 12px;
-}
-
-.section-title {
-  color: var(--liq-text);
-  font-size: 1.22rem;
-  font-weight: 800;
-  margin: 0 0 4px 0;
-}
-
-.section-copy {
-  color: var(--liq-muted);
-  font-size: 0.92rem;
-  margin: 0 0 12px 0;
-}
-
-.status-stable {
-  color: var(--liq-green);
-}
-
-.status-watch {
-  color: var(--liq-amber);
-}
-
-.status-stressed, .status-high {
-  color: var(--liq-red);
-}
-
-.status-medium {
-  color: var(--liq-amber);
-}
-
-.status-low {
-  color: var(--liq-green);
-}
-
-div[data-testid="stMetric"] {
-  background: var(--liq-panel);
-  border: 1px solid var(--liq-line);
-  border-radius: 8px;
-  padding: 14px 16px;
-}
-
-div[data-testid="stMetric"] label {
-  color: var(--liq-muted) !important;
-}
-
-div[data-testid="stMetricValue"] {
-  color: var(--liq-text);
-}
-
-.stTabs [data-baseweb="tab-list"] {
-  gap: 8px;
-}
-
-.stTabs [data-baseweb="tab"] {
-  background: #0c131d;
-  border: 1px solid var(--liq-line);
-  border-radius: 8px;
-  padding: 10px 14px;
-}
-
-.stTabs [aria-selected="true"] {
-  background: #132031;
-  border-color: var(--liq-cyan);
-}
-
-[data-testid="stDataFrame"] {
-  border: 1px solid var(--liq-line);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-button, input, textarea, [data-baseweb="select"] {
-  border-radius: 8px !important;
-}
-
-div[data-testid="stHeadingWithActionElements"] h1 {
-  position: absolute;
-  left: -10000px;
-  height: 1px;
-  overflow: hidden;
-}
-</style>
-""",
-        unsafe_allow_html=True,
-    )
-
-
-def _load_context(mode: str, output_root: str, date: str, symbols: list[str]) -> dict:
-    if mode == "demo":
-        return load_liquidityiq_demo()
-
-    context = liquidityiq_from_artifacts(
-        output_root=output_root,
-        date=date,
-        symbols=symbols,
-    )
-    if context["liquidity_buckets"]:
-        return context
-
-    st.warning("No local LOB artifacts were found for the selected partition. Showing public-safe demo aggregates.")
-    return load_liquidityiq_demo()
-
-
-def _as_frame(rows: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame(rows)
-
-
-def _format_bucket_labels(frame: pd.DataFrame) -> pd.DataFrame:
-    if frame.empty or "bucket_start_ns" not in frame:
-        return frame
-    frame = frame.copy()
-    frame["bucket_minute"] = (frame["bucket_start_ns"] // 60_000_000_000).astype(str)
-    return frame
-
-
-def _safe_mean(frame: pd.DataFrame, column: str) -> float:
-    if frame.empty or column not in frame:
-        return 0.0
-    return float(frame[column].mean())
-
-
-def _metric_card(label: str, value: str, note: str = "", status: str | None = None) -> None:
-    status_class = f" status-{status}" if status else ""
-    st.markdown(
-        f"""
-<div class="metric-card">
-  <div class="metric-label">{label}</div>
-  <div class="metric-value{status_class}">{value}</div>
-  <div class="metric-note">{note}</div>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
-
-def _section(title: str, copy: str) -> None:
-    st.markdown(
-        f"""
-<div class="panel">
-  <div class="section-title">{title}</div>
-  <p class="section-copy">{copy}</p>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
-
-def _format_optional(value: object, suffix: str = "") -> str:
-    if value is None:
-        return "n/a"
-    if isinstance(value, float):
-        return f"{value:,.2f}{suffix}"
-    return f"{value}{suffix}"
-
-
-_inject_theme()
-
 st.markdown(
-    """
-<div class="hero">
-  <div class="eyebrow">Execution liquidity intelligence</div>
-  <div class="hero-title">LiquidityIQ</div>
-  <p class="hero-subtitle">
-    A high-signal analytics console for validated ITCH limit-order-book artifacts:
-    spread, depth, imbalance, visible-book cost, market quality, and audit-ready lineage.
-  </p>
-  <div class="pill-row">
-    <span class="pill">Read-only app</span>
-    <span class="pill">No raw ITCH in Git</span>
-    <span class="pill">Visible top-5 book model</span>
-  </div>
-</div>
-""",
+    """<style>
+.block-container{max-width:1180px;padding-top:3rem;padding-bottom:2rem}
+[data-testid="stHeader"]{background:transparent}
+[data-testid="stMain"] h1{font-size:2rem;letter-spacing:-.04em;padding-bottom:0}
+[data-testid="stMain"] h3{font-size:1.15rem;padding:.1rem 0}
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"]{gap:.65rem}
+.iq{display:grid;grid-template-columns:1.18fr 1fr;margin-bottom:10px;gap:14px;font-variant-numeric:tabular-nums}
+.iq section{border:1px solid #284055;background:#102131;color:#f2f7fa;border-radius:14px;padding:20px 24px}
+.iq header{display:flex;justify-content:space-between;font-size:17px;font-weight:650;align-items:center}
+.iq small{letter-spacing:0;font-size:14px;color:#bed0e1;font-weight:400}
+.iq table{width:100%;margin:12px 0 0;border:none}
+.iq td,.iq th{padding:9px 0!important;text-align:right;border:none!important;border-bottom:1px solid #263d52!important;color:#f1f8ff}
+.iq th{font-size:12px;color:#aac0d5;font-weight:500;letter-spacing:.04em}
+.iq td:first-child,.iq th:first-child{text-align:left}
+.iq i,.iq u{display:block;height:13px;border-radius:3px;background:#324e66}
+.iq u{background:#58dec4}
+.iq .total{margin-top:16px;font-size:39px;font-weight:660;letter-spacing:-1px;line-height:1.3}
+.iq .stats{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
+.iq .stats b{font-size:25px;display:block}
+.iq .bar{background:repeating-linear-gradient(120deg,#ffbb70,#ffbb70 4px,#553d28 4px,#553d28 8px);margin:14px 0 9px;border-radius:4px}
+.iq footer{margin-top:20px;border-top:1px solid #324e66;padding-top:15px}
+@media(max-width:760px){.iq{grid-template-columns:1fr}.iq section{padding:14px}.iq .result{grid-row:1}.iq td{font-size:13px}}
+</style>""",
     unsafe_allow_html=True,
 )
-st.title("LiquidityIQ")
+
+
+def clock(ns):
+    seconds = int(ns) // 1_000_000_000
+    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+
+
+def fmt(value, suffix=""):
+    return "N/A" if pd.isna(value) else f"{value:,.2f}{suffix}"
+
+
+def display(snap, result):
+    levels = result["levels"]
+    used = {x["level"]: x["shares_taken"] for x in result["consumed_levels"]}
+    maximum = max([x["size"] for x in levels] + [1])
+    rows = ""
+    for x in levels:
+        size = x["size"]
+        qty = used.get(x["level"], 0)
+        price = f"{x['price_raw'] / 10000:.4f}".rstrip("0")
+        whole, _, part = price.partition(".")
+        rows += f"""<tr><td>${whole}.{part.ljust(2, "0")}</td><td>{size:,}</td><td>{qty:,}</td>
+        <td style="width:38%"><i style="width:{92 * size / maximum}%;margin-left:8%">
+        <u style="width:{100 * qty / max(1, size)}%"></u></i></td></tr>"""
+    filled = result["estimated_fillable_quantity"]
+    left = result["estimated_unfilled_quantity"]
+    n = result["requested_shares"]
+    pct = 100 * filled / n
+    wap = result["estimated_weighted_avg_price_display"]
+    cost = fmt(result["spread_cost_bps"], " bps")
+    side = "asks" if result["side"] == "buy" else "bids"
+    price = f"${wap:,.2f}" if wap is not None else "N/A"
+    title = f"{escape(snap['symbol'])} · Visible {side}"
+    st.markdown(
+        f"""<div class="iq"><section><header>{title}<small>{clock(snap["timestamp_ns"])} feed time</small></header>
+<table><thead><tr><th>Price</th><th>Available</th><th>Used</th><th>Used / level</th></tr></thead>
+<tbody>{rows or '<tr><td colspan="4">No visible quote</td></tr>'}</tbody></table></section>
+<section class="result"><header>Visible coverage</header>
+<div class="total">{filled:,} <small>of {n:,} shares</small></div>
+<div class="bar"><u style="height:19px;width:{pct}%"></u></div>
+<div class="stats"><strong style="color:#65e4cc">{pct:.2f}% covered</strong>
+<strong style="color:#ffc477">{left:,} unpriced</strong></div>
+<footer class="stats"><div><small>Avg. visible price</small><b>{price}</b></div>
+<div><small>Cost vs. midpoint</small><b>{cost}</b></div></footer></section></div>""",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Price applies only to covered shares. The book stays fixed. Deeper liquidity and market impact are unknown."
+    )
+    with st.expander("How the estimate works"):
+        st.write(
+            "The estimate consumes each displayed level in price order. Divide the total value by covered shares. "
+            "Cost is the difference from the midpoint in basis points, reversing the sign for sells."
+        )
+        st.write(
+            "Urgency only changes the heuristic risk thresholds. It has no effect on quantities or price."
+        )
+        if filled and result["spread_cost_bps"] is not None:
+            st.write("Scenario risk", result["risk_label"])
+        st.json(result)
+
 
 with st.sidebar:
     st.header("Data Mode")
-    mode = st.selectbox("Mode", options=["demo", "local_artifacts"], index=0)
-    output_root = st.text_input("Output root", value="outputs/local")
-    date = st.text_input("Date", value="2019-12-30")
-    symbols_text = st.text_input("Symbols", value="SPY,QQQ,IWM")
-    symbols = [symbol.strip().upper() for symbol in symbols_text.split(",") if symbol.strip()]
+    mode = st.selectbox("Mode", ["demo", "local_artifacts"])
+    if mode == "local_artifacts":
+        output = st.text_input("Output root", "outputs/local")
+        date = st.text_input("Date", "2019-12-30")
+        symbols = [
+            s.strip().upper()
+            for s in st.text_input("Symbols", "SPY,QQQ,IWM").split(",")
+            if s.strip()
+        ]
 
-context = _load_context(mode, output_root, date, symbols)
-metadata = context.get("metadata", {})
-evidence = context.get("evidence", {})
-data_source = "Local order-book artifacts" if metadata.get("mode") == "local_artifacts" else "Bundled synthetic demo data"
-st.caption(f"Data source: {data_source}")
-bars = _format_bucket_labels(_as_frame(context.get("liquidity_buckets", [])))
-snapshots = _as_frame(context.get("execution_snapshots", []))
+st.title("LiquidityIQ")
+if mode == "demo":
+    context = load_liquidityiq_demo()
+    st.caption(
+        "Synthetic snapshot   /   Five price levels   /   Change data source in the sidebar"
+    )
+else:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not all(
+        re.fullmatch(r"[A-Z0-9.-]+", s) for s in symbols
+    ):
+        st.error("Enter a YYYY-MM-DD date and comma-separated ticker symbols.")
+        st.stop()
+    try:
+        context = liquidityiq_from_artifacts(
+            output_root=Path(output), date=date, symbols=symbols
+        )
+    except (duckdb.Error, OSError, ValueError):
+        st.error("Could not read the local partition. Check the files and schema.")
+        st.stop()
+    st.caption(f"Local snapshots · {date}")
+    meta = context["metadata"]
+    if meta["missing"]:
+        st.warning("No data for " + ", ".join(meta["missing"]))
+    st.caption(
+        "Book validation · "
+        + " / ".join(f"{s} {v}" for s, v in meta["validation"].items())
+    )
 
+bars = pd.DataFrame(context["liquidity_buckets"])
 if bars.empty:
-    st.error("LiquidityIQ has no aggregate bars to display.")
+    st.info("No local observations. Choose demo in the sidebar to use synthetic data.")
     st.stop()
-
-tabs = st.tabs(
+bars["time"] = bars.bucket_start_ns.map(clock)
+bars["spread_cents"] = pd.to_numeric(bars.avg_spread_1_raw) / 100
+books = {x["symbol"]: x for x in context["execution_snapshots"]}
+lab, overview, timeline, quality, evidence = st.tabs(
     [
+        "Execution Cost Lab",
         "Executive Overview",
         "Liquidity Timeline",
-        "Execution Cost Lab",
         "Market Quality",
         "Evidence",
     ]
 )
-
-with tabs[0]:
+with lab:
+    st.subheader("Execution Cost Lab")
+    if books:
+        a, b, c, d = st.columns([1, 1, 1.7, 1.2])
+        sym = a.selectbox("Symbol", sorted(books))
+        side = b.selectbox("Side", ["buy", "sell"])
+        preset = c.radio(
+            "Shares", ["10,000", "25,000", "50,000", "Custom"], index=2, horizontal=True
+        )
+        amount = (
+            int(preset.replace(",", ""))
+            if preset != "Custom"
+            else c.number_input("Order size", 1, 1_000_000, 75000)
+        )
+        urgency = d.selectbox(
+            "Risk assumption", ["passive", "normal", "aggressive"], index=1
+        )
+        snap = books[sym]
+        if mode != "demo":
+            prior = meta["last_two_sided"].get(sym)
+            st.caption(
+                f"Latest observation · sequence {snap['sequence_number']}"
+                + (
+                    f" · Previous two-sided quote at {clock(prior['timestamp_ns'])}, sequence {prior['sequence_number']} excluded"
+                    if prior
+                    else ""
+                )
+            )
+        try:
+            display(
+                snap,
+                simulate_visible_book_cost(
+                    snap, side=side, order_size=amount, urgency=urgency
+                ),
+            )
+        except ValueError as exc:
+            st.error(str(exc))
+    else:
+        st.info("No execution snapshots available.")
+with overview:
     st.subheader("Executive Overview")
-    symbols_count = bars["symbol"].nunique()
-    avg_score = _safe_mean(bars, "liquidity_score")
-    worst_bucket = bars.sort_values("liquidity_score").iloc[0]
-    validation_status = evidence.get("validation_status", "artifact-backed")
-    stress_count = int((bars["stress_regime"] != "stable").sum())
-
-    metric_cols = st.columns(4)
-    with metric_cols[0]:
-        _metric_card("Liquidity score", f"{avg_score:.1f}", "Average score across visible buckets", "stable")
-    with metric_cols[1]:
-        _metric_card("Symbols", f"{symbols_count}", "ETF universe loaded into this view")
-    with metric_cols[2]:
-        _metric_card("Stress windows", f"{stress_count}", "Buckets labelled watch or stressed", "watch")
-    with metric_cols[3]:
-        _metric_card("Validation", str(validation_status), "Artifact-level evidence status", "stable")
-
-    comparison = (
-        bars.groupby("symbol", as_index=False)
-        .agg(
-            liquidity_score=("liquidity_score", "mean"),
-            avg_spread_raw=("avg_spread_1_raw", "mean"),
-            avg_total_depth_top5=("avg_total_depth_top5", "mean"),
-            two_sided_percent=("two_sided_snapshot_percent", "mean"),
-        )
-        .sort_values("liquidity_score", ascending=False)
-    )
-
-    _section(
-        "Symbol quality comparison",
-        "Higher scores reflect tighter spreads, deeper visible top-5 book depth, stronger two-sided coverage, and lower imbalance pressure.",
-    )
-    st.dataframe(comparison, width="stretch", hide_index=True)
-
-with tabs[1]:
-    st.subheader("Liquidity Timeline")
-    selected_symbol = st.selectbox("Timeline symbol", sorted(bars["symbol"].unique()))
-    symbol_bars = bars[bars["symbol"] == selected_symbol].sort_values("bucket_start_ns")
-    chart_frame = symbol_bars.set_index("bucket_minute")
-
-    metric_cols = st.columns(3)
-    with metric_cols[0]:
-        _metric_card(
-            "Average spread",
-            _format_optional(float(symbol_bars["avg_spread_1_raw"].mean()), " raw"),
-            "Lower is better for execution cost",
-        )
-    with metric_cols[1]:
-        _metric_card(
-            "Average top-5 depth",
-            f"{float(symbol_bars['avg_total_depth_top5'].mean()):,.0f}",
-            "Displayed bid plus ask depth",
-            "stable",
-        )
-    with metric_cols[2]:
-        _metric_card(
-            "Two-sided coverage",
-            f"{float(symbol_bars['two_sided_snapshot_percent'].mean()):.2f}%",
-            "Percent of snapshots with both bid and ask",
-            "stable",
-        )
-
-    line_cols = st.columns(3)
-    with line_cols[0]:
-        _section("Spread", "Raw level-1 spread by minute bucket.")
-        st.line_chart(chart_frame[["avg_spread_1_raw"]])
-    with line_cols[1]:
-        _section("Top-5 depth", "Average displayed depth across bid and ask levels.")
-        st.line_chart(chart_frame[["avg_total_depth_top5"]])
-    with line_cols[2]:
-        _section("Imbalance", "Level-1 pressure between displayed bid and ask size.")
-        st.line_chart(chart_frame[["avg_level1_imbalance"]])
-
+    a, b, c = st.columns(3)
+    a.metric("Average liquidity score", fmt(bars.liquidity_score.mean()))
+    b.metric("Symbols", bars.symbol.nunique())
+    c.metric("Watch or stressed windows", int((bars.stress_regime != "stable").sum()))
     st.dataframe(
-        symbol_bars[
+        bars.groupby("symbol")[
             [
-                "bucket_minute",
-                "symbol",
-                "snapshot_count",
-                "avg_spread_1_raw",
-                "avg_spread_1_display",
+                "liquidity_score",
+                "spread_cents",
+                "avg_total_depth_top5",
+                "two_sided_snapshot_percent",
+            ]
+        ].mean()
+    )
+    st.caption(
+        "Heuristic scores combine spread, visible depth, imbalance and two-sided coverage. Higher means more liquid."
+    )
+with timeline:
+    st.subheader("Liquidity Timeline")
+    symbol = st.selectbox("Timeline symbol", bars.symbol.value_counts().index.tolist())
+    frame = bars[bars.symbol == symbol].sort_values("bucket_start_ns").set_index("time")
+    for col, field, title in zip(
+        st.columns(3),
+        ["spread_cents", "avg_total_depth_top5", "avg_level1_imbalance"],
+        ["Spread in cents", "Depth in shares", "Imbalance"],
+    ):
+        values = pd.to_numeric(frame[field])
+        col.metric(title, fmt(values.mean()))
+        if values.count() > 1:
+            col.line_chart(values)
+    st.dataframe(
+        frame[
+            [
+                "spread_cents",
                 "avg_total_depth_top5",
                 "avg_level1_imbalance",
+                "two_sided_snapshot_percent",
                 "liquidity_score",
                 "stress_regime",
             ]
-        ],
-        width="stretch",
-        hide_index=True,
+        ]
     )
-
-with tabs[2]:
-    st.subheader("Execution Cost Lab")
-    if snapshots.empty:
-        st.info("No execution snapshots are available for the selected mode.")
-    else:
-        cost_cols = st.columns(4)
-        cost_symbol = cost_cols[0].selectbox("Symbol", sorted(snapshots["symbol"].unique()))
-        cost_side = cost_cols[1].selectbox("Side", options=["buy", "sell"])
-        cost_urgency = cost_cols[2].selectbox("Urgency", options=["passive", "normal", "aggressive"], index=1)
-        order_size = cost_cols[3].number_input("Order size", min_value=1, max_value=1_000_000, value=50_000, step=1_000)
-
-        snapshot_rows = snapshots[snapshots["symbol"] == cost_symbol].to_dict(orient="records")
-        scenario = simulate_visible_book_cost(
-            snapshot_rows[-1],
-            side=cost_side,
-            order_size=int(order_size),
-            urgency=cost_urgency,
-            price_scale=PRICE_SCALE,
-        )
-
-        result_cols = st.columns(5)
-        with result_cols[0]:
-            _metric_card("Fillable", f"{scenario['estimated_fillable_quantity']:,}", "Shares visible in top 5")
-        with result_cols[1]:
-            _metric_card("Visible depth", f"{scenario['visible_depth']:,}", "Total depth on selected side")
-        with result_cols[2]:
-            _metric_card("WAP", f"{scenario['estimated_weighted_avg_price_display']:.2f}", "Weighted average price")
-        with result_cols[3]:
-            _metric_card("Cost", f"{scenario['spread_cost_bps']:.2f} bps", "Slippage versus midpoint")
-        with result_cols[4]:
-            _metric_card("Risk", scenario["risk_label"], "Visible-book scenario label", str(scenario["risk_label"]))
-
-        _section(
-            "Visible-book simulator",
-            "This deterministic model consumes displayed top-5 depth only. It is not market impact, trading advice, alpha, or full TCA.",
-        )
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "requested_shares": scenario["requested_shares"],
-                        "estimated_fillable_quantity": scenario["estimated_fillable_quantity"],
-                        "estimated_unfilled_quantity": scenario["estimated_unfilled_quantity"],
-                        "depth_consumed_percent": scenario["depth_consumed_percent"],
-                        "insufficient_visible_liquidity": scenario["insufficient_visible_liquidity"],
-                        "limitation": scenario["limitation"],
-                    }
-                ]
-            ),
-            width="stretch",
-            hide_index=True,
-        )
-
-with tabs[3]:
+with quality:
     st.subheader("Market Quality")
-    market_quality = bars[
-        [
-            "bucket_minute",
+    unknown = context["metadata"].get("unresolved_event_count", 0)
+    if unknown is None:
+        st.info("Order events unavailable. Activity and ratios cannot be measured.")
+    else:
+        st.metric("Attributed events", f"{bars.event_count.sum():,}")
+        fields = [
+            "time",
             "symbol",
             "event_count",
             "add_count",
             "cancel_count",
             "delete_count",
-            "replace_count",
             "execute_count",
-            "cancel_to_add_ratio",
-            "execute_to_add_ratio",
-            "stress_regime",
+            "replace_count",
         ]
-    ].sort_values(["symbol", "bucket_minute"])
-
-    event_total = int(market_quality["event_count"].sum())
-    avg_cancel = _safe_mean(market_quality, "cancel_to_add_ratio")
-    avg_execute = _safe_mean(market_quality, "execute_to_add_ratio")
-    quality_cols = st.columns(3)
-    with quality_cols[0]:
-        _metric_card("Event intensity", f"{event_total:,}", "Matched order-event rows")
-    with quality_cols[1]:
-        _metric_card("Cancel/add", f"{avg_cancel:.2f}", "Higher can indicate churn", "watch")
-    with quality_cols[2]:
-        _metric_card("Execute/add", f"{avg_execute:.2f}", "Execution rate proxy")
-
-    st.dataframe(market_quality, width="stretch", hide_index=True)
-
-    ratio_frame = market_quality.groupby("symbol", as_index=False).agg(
-        cancel_to_add_ratio=("cancel_to_add_ratio", "mean"),
-        execute_to_add_ratio=("execute_to_add_ratio", "mean"),
-        event_count=("event_count", "sum"),
-    )
-    st.bar_chart(ratio_frame.set_index("symbol")[["cancel_to_add_ratio", "execute_to_add_ratio"]])
-
-with tabs[4]:
+        if unknown:
+            st.warning(
+                f"{unknown:,} events lack a symbol in the source partition. Ratios withheld."
+            )
+        else:
+            ratios = ["cancel_to_add_ratio", "execute_to_add_ratio"]
+            for name in ratios:
+                bars[name] = pd.to_numeric(bars[name])
+            st.caption("Ratios are unavailable where no adds were observed.")
+            st.bar_chart(bars.groupby("symbol")[ratios].mean())
+            fields += ratios
+        st.dataframe(bars[fields], hide_index=True)
+with evidence:
     st.subheader("Evidence")
-    evidence_cols = st.columns(3)
-    with evidence_cols[0]:
-        _metric_card("Mode", str(metadata.get("mode", "unknown")), "Demo uses aggregate public-safe data")
-    with evidence_cols[1]:
-        _metric_card("Price scale", f"{metadata.get('price_scale', PRICE_SCALE):,}", "Display price conversion")
-    with evidence_cols[2]:
-        _metric_card("Boundary", "read-only", "No extraction or mutation", "stable")
-
-    evidence_panels = st.columns(2)
-    with evidence_panels[0]:
-        _section("Metadata", "Run context and demo/local artifact selection.")
-        st.json(metadata)
-    with evidence_panels[1]:
-        _section("Lineage and limits", "Validation, raw-data policy, and visible-book modeling boundary.")
-        st.json(evidence)
-
-    st.markdown(
-        """
-LiquidityIQ is read-only over existing artifacts. It does not parse raw ITCH,
-run MeatPy extraction, submit SLURM jobs, or mutate pipeline outputs. Demo mode
-uses aggregate public-safe data only; local artifact mode reads private generated
-Parquet and JSON artifacts when present.
-"""
+    st.write(
+        "The separate SPY run on Iris scanned 29,156,757 feed messages to end of file and saved 614,578 snapshots. "
+        "Eight structural checks passed. The synthetic example uses independent data."
     )
+    st.markdown(
+        "[Read the run report](https://github.com/HetAshar13/itch-data-pipeline/blob/main/reports/final_evidence_report.md)"
+    )
+    st.json(context["metadata"])
+    st.json(context["evidence"])

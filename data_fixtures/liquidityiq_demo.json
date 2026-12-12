@@ -105,7 +105,7 @@
       "replace_count": 230,
       "cancel_to_add_ratio": 1.0541,
       "execute_to_add_ratio": 0.2216,
-      "liquidity_score": 89.6,
+      "liquidity_score": 89.5,
       "stress_regime": "watch"
     },
     {
@@ -130,7 +130,7 @@
       "replace_count": 260,
       "cancel_to_add_ratio": 1.3333,
       "execute_to_add_ratio": 0.3333,
-      "liquidity_score": 78.2,
+      "liquidity_score": 79.2,
       "stress_regime": "watch"
     }
   ],
@@ -192,7 +192,7 @@
   ],
   "evidence": {
     "source": "Public-safe aggregate demo",
-    "validation_status": "passed",
+    "validation_status": "synthetic",
     "lineage": "Derived from validated project schema and copied proof metrics; no raw ITCH or Parquet included.",
     "limitations": [
       "Demo mode uses aggregate values only.",
