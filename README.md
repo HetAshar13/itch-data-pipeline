@@ -18,9 +18,11 @@ bundled demo (6,500 + 7,500 + 8,500 + 9,500 + 10,500). Those shares have an
 estimated weighted average price of $213.44. The remaining 7,500 have no
 visible price in this snapshot. [Check the five quantities](data_fixtures/liquidityiq_demo.json).
 
-![Execution Cost Lab with a synthetic QQQ buy of 50,000 shares and 42,500 shares visible](reports/linkedin_assets/liquidityiq_execution_cost_lab.png)
+**LiquidityIQ walkthrough · 40 seconds**
 
-[Watch the 40-second walkthrough (MP4)](https://raw.githubusercontent.com/HetAshar13/itch-data-pipeline/main/reports/linkedin_assets/liquidityiq.mp4) · [See the 25,000-share order](reports/linkedin_assets/liquidityiq_partial.png)
+https://github.com/user-attachments/assets/bb213598-5d6a-43d1-8069-1234526de62e
+
+[Download MP4](https://raw.githubusercontent.com/HetAshar13/itch-data-pipeline/main/reports/linkedin_assets/liquidityiq.mp4) · [See the 50,000-share order](reports/linkedin_assets/liquidityiq_execution_cost_lab.png) · [See the 25,000-share order](reports/linkedin_assets/liquidityiq_partial.png)
 
 The video switches from buying to selling. A 42,500-share sell order uses all five QQQ bid levels and just two SPY levels in these synthetic snapshots.
 
