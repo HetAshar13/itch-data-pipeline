@@ -29,7 +29,7 @@ def test_synthetic_and_thin_local(tmp_path):
     app.run()
     assert any("7,500 unpriced" in x.value for x in app.markdown)
     app.radio[0].set_value("25,000").run()
-    assert any("2,500" in x.value for x in app.markdown)
+    assert any("of 25,000 shares" in x.value and ">2,500<" in x.value for x in app.markdown)
     app.sidebar.selectbox[0].select("local_artifacts").run()
     q = next(
         x

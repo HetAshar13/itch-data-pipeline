@@ -24,10 +24,10 @@ st.markdown(
 [data-testid="stMain"] h1{font-size:2rem;letter-spacing:-.04em;padding-bottom:0}
 [data-testid="stMain"] h3{font-size:1.15rem;padding:.1rem 0}
 [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"]{gap:.65rem}
-.iq{display:grid;grid-template-columns:1.18fr 1fr;gap:14px;font-variant-numeric:tabular-nums}
+.iq{display:grid;grid-template-columns:1.18fr 1fr;margin-bottom:10px;gap:14px;font-variant-numeric:tabular-nums}
 .iq section{border:1px solid #284055;background:#102131;color:#f2f7fa;border-radius:14px;padding:20px 24px}
 .iq header{display:flex;justify-content:space-between;font-size:17px;font-weight:650;align-items:center}
-.iq small{font-size:14px;color:#bed0e1;font-weight:400}
+.iq small{letter-spacing:0;font-size:14px;color:#bed0e1;font-weight:400}
 .iq table{width:100%;margin:12px 0 0;border:none}
 .iq td,.iq th{padding:9px 0!important;text-align:right;border:none!important;border-bottom:1px solid #263d52!important;color:#f1f8ff}
 .iq th{font-size:12px;color:#aac0d5;font-weight:500;letter-spacing:.04em}
@@ -232,7 +232,18 @@ with timeline:
         col.metric(title, fmt(values.mean()))
         if values.count() > 1:
             col.line_chart(values)
-    st.dataframe(frame)
+    st.dataframe(
+        frame[
+            [
+                "spread_cents",
+                "avg_total_depth_top5",
+                "avg_level1_imbalance",
+                "two_sided_snapshot_percent",
+                "liquidity_score",
+                "stress_regime",
+            ]
+        ]
+    )
 with quality:
     st.subheader("Market Quality")
     unknown = context["metadata"].get("unresolved_event_count", 0)
