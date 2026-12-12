@@ -38,6 +38,7 @@ def validate_lob_snapshots_partition(
     manifest_path = out_dir / "manifest.json"
     report_path = out_dir / "validation_report.json"
 
+    manifest = {}
     findings = []
     if not parquet_path.exists():
         frame = pd.DataFrame()
@@ -200,6 +201,7 @@ def validate_lob_snapshots_partition(
 
     failed = sum(1 for finding in findings if finding["status"] == "failed")
     report = {
+        "run_id": manifest.get("run_id"),
         "dataset": "lob_snapshots",
         "date": date,
         "symbol": symbol,

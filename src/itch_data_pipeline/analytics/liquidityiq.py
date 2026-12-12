@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -124,6 +125,7 @@ def build_liquidity_bars_from_snapshots(
                 "avg_ask_depth_top5": round(avg_ask_depth, 2),
                 "avg_total_depth_top5": round(avg_total_depth, 2),
                 "avg_level1_imbalance": avg_imbalance,
+                "events_available": order_event_rows is not None,
                 "event_count": int(sum(counts.values())),
                 "add_count": add_count,
                 "cancel_count": cancel_count,
@@ -158,8 +160,8 @@ def _event_counts_from_rows(
 ) -> dict[str, int]:
     counts: dict[str, int] = defaultdict(int)
     for row in rows:
-        row_symbol = str(row.get("stock") or row.get("symbol") or "").upper()
-        if row_symbol and row_symbol != symbol:
+        row_symbol = str(row.get("stock", row.get("symbol")) or "").upper()
+        if row_symbol.strip() != symbol:
             continue
         timestamp_ns = row.get("timestamp_ns")
         if timestamp_ns is None:
@@ -212,6 +214,7 @@ def query_liquidity_bars(
         [bucket_ns, bucket_ns, str(parquet_path)],
     )
 
+    available = order_events_parquet_path(output_root, date, "ALL").is_file()
     event_counts = _order_event_counts_by_bucket(output_root, date=date, symbol=symbol, bucket_ns=bucket_ns)
     bars: list[dict[str, Any]] = []
     for row in rows:
@@ -247,6 +250,7 @@ def query_liquidity_bars(
                 "avg_level1_imbalance": float(row["avg_level1_imbalance"])
                 if row["avg_level1_imbalance"] is not None
                 else None,
+                "events_available": available,
                 "event_count": int(sum(counts.values())),
                 "add_count": add_count,
                 "cancel_count": cancel_count,
@@ -282,7 +286,7 @@ def _order_event_counts_by_bucket(
             event_type,
             COUNT(*)::BIGINT AS row_count
         FROM read_parquet(?)
-        WHERE stock = ?
+        WHERE upper(trim(stock)) = ?
         GROUP BY bucket_start_ns, event_type
         """,
         [bucket_ns, bucket_ns, str(parquet_path), symbol],
@@ -299,6 +303,7 @@ def latest_execution_snapshots(
     date: str,
     symbol: str,
     limit: int = 50,
+    two_sided: bool = False,
 ) -> list[dict[str, Any]]:
     symbol = symbol.upper()
     parquet_path = lob_snapshots_parquet_path(output_root, date, symbol)
@@ -338,13 +343,17 @@ def latest_execution_snapshots(
         f"""
         SELECT {", ".join(columns)}
         FROM read_parquet(?)
-        WHERE bid_price_1_raw IS NOT NULL AND ask_price_1_raw IS NOT NULL
-        ORDER BY timestamp_ns DESC
+        {"WHERE bid_price_1_raw IS NOT NULL AND ask_price_1_raw IS NOT NULL" if two_sided else ""}
+        ORDER BY timestamp_ns DESC, sequence_number DESC, snapshot_number DESC
         LIMIT {int(limit)}
         """,
         [str(parquet_path)],
     )
-    return sorted(rows, key=lambda row: int(row["timestamp_ns"]))
+    return list(reversed(rows))
+
+
+def _absent(value: Any) -> bool:
+    return value is None or value != value
 
 
 def simulate_visible_book_cost(
@@ -365,15 +374,17 @@ def simulate_visible_book_cost(
         raise ValueError("urgency must be passive, normal, or aggressive")
 
     book_side = "ask" if side == "buy" else "bid"
-    levels = [
-        {
-            "level": level,
-            "price_raw": snapshot.get(f"{book_side}_price_{level}_raw"),
-            "size": int(snapshot.get(f"{book_side}_size_{level}") or 0),
-        }
-        for level in range(1, 6)
-    ]
-    visible_depth = sum(level["size"] for level in levels if level["price_raw"] is not None)
+    levels = []
+    for level in range(1, 6):
+        price = snapshot.get(f"{book_side}_price_{level}_raw")
+        size = snapshot.get(f"{book_side}_size_{level}")
+        if _absent(price) and _absent(size):
+            continue
+        if (_absent(price) or _absent(size) or not isfinite(price) or not isfinite(size)
+                or price <= 0 or size < 0 or int(size) != size):
+            raise ValueError(f"Invalid price or size at {book_side} level {level}")
+        levels.append({"level": level, "price_raw": price, "size": int(size)})
+    visible_depth = sum(level["size"] for level in levels)
 
     remaining = int(order_size)
     filled = 0
@@ -389,9 +400,12 @@ def simulate_visible_book_cost(
         consumed_levels.append({**level, "shares_taken": take})
 
     weighted_avg_raw = notional_raw / filled if filled else None
-    mid_raw = snapshot.get("mid_price_1_raw")
-    if mid_raw is None and snapshot.get("bid_price_1_raw") is not None and snapshot.get("ask_price_1_raw") is not None:
-        mid_raw = (float(snapshot["bid_price_1_raw"]) + float(snapshot["ask_price_1_raw"])) / 2
+    bid, ask = snapshot.get("bid_price_1_raw"), snapshot.get("ask_price_1_raw")
+    mid_raw = None
+    if not _absent(bid) and not _absent(ask):
+        if not (0 < bid <= ask and isfinite(ask)):
+            raise ValueError("Invalid or crossed best quotes")
+        mid_raw = (bid + ask) / 2
 
     if weighted_avg_raw is not None and mid_raw:
         slippage_raw = weighted_avg_raw - float(mid_raw) if side == "buy" else float(mid_raw) - weighted_avg_raw
@@ -428,6 +442,7 @@ def simulate_visible_book_cost(
         "insufficient_visible_liquidity": insufficient,
         "risk_label": risk_label,
         "consumed_levels": consumed_levels,
+        "levels": levels,
         "limitation": "Visible top-5 book estimate only; not market impact, alpha, or trading advice.",
     }
 
@@ -470,6 +485,32 @@ def load_liquidityiq_demo(path: str | Path | None = None) -> dict[str, Any]:
         return json.load(f)
 
 
+def validation_state(path: Path, date: str, symbol: str, rows: int) -> str:
+    """Only trust a report linked to this specific extraction run."""
+    try:
+        report_path = path.with_name("validation_report.json")
+        manifest = json.loads(path.with_name("manifest.json").read_text(encoding="utf-8"))
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or not isinstance(report, dict):
+            return "Unchecked"
+        for record in (manifest, report):
+            if (record.get("dataset"), record.get("date"), record.get("symbol")) != ("lob_snapshots", date, symbol):
+                return "Unchecked"
+        if not manifest.get("run_id") or manifest["run_id"] != report.get("run_id"):
+            return "Unchecked"
+        if report_path.stat().st_mtime_ns < path.stat().st_mtime_ns:
+            return "Unchecked"
+        if report.get("status") == "failed" or report.get("rules_failed"):
+            return "Failed"
+        if (manifest.get("status") == "success" and report.get("status") == "passed"
+                and report.get("rules_failed") == 0 and report.get("rules_run", 0) > 0
+                and report.get("row_count") == rows == manifest.get("row_counts", {}).get("lob_snapshots")):
+            return "Passed"
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return "Unchecked"
+
+
 def liquidityiq_from_artifacts(
     output_root: str | Path,
     *,
@@ -480,19 +521,32 @@ def liquidityiq_from_artifacts(
     bars: list[dict[str, Any]] = []
     snapshots: list[dict[str, Any]] = []
     missing: list[str] = []
-    for symbol in symbols:
-        try:
-            bars.extend(
-                query_liquidity_bars(
-                    output_root,
-                    date=date,
-                    symbol=symbol,
-                    bucket_seconds=bucket_seconds,
-                )
-            )
-            snapshots.extend(latest_execution_snapshots(output_root, date=date, symbol=symbol, limit=20))
-        except FileNotFoundError as exc:
-            missing.append(str(exc))
+    validation = {}
+    previous_quotes = {}
+    events = order_events_parquet_path(output_root, date, "ALL")
+    unresolved = None
+    if events.is_file():
+        unresolved = _fetch_dicts(
+            "SELECT count(*) AS n FROM read_parquet(?) WHERE coalesce(trim(stock), '') = ''",
+            [str(events)],
+        )[0]["n"]
+    for symbol in dict.fromkeys(s.upper() for s in symbols):
+        path = lob_snapshots_parquet_path(output_root, date, symbol)
+        if not path.is_file():
+            missing.append(symbol)
+            continue
+        subset = query_liquidity_bars(output_root, date=date, symbol=symbol, bucket_seconds=bucket_seconds)
+        if not subset:
+            missing.append(symbol)
+            continue
+        bars.extend(subset)
+        validation[symbol] = validation_state(path, date, symbol, sum(x["snapshot_count"] for x in subset))
+        recent = latest_execution_snapshots(output_root, date=date, symbol=symbol, limit=20)
+        snapshots.extend(recent)
+        if recent and any(recent[-1][f"{side}_price_1_raw"] is None for side in ("bid", "ask")):
+            earlier = latest_execution_snapshots(output_root, date=date, symbol=symbol, limit=1, two_sided=True)
+            if earlier:
+                previous_quotes[symbol] = earlier[0]
 
     return {
         "metadata": {
@@ -502,6 +556,9 @@ def liquidityiq_from_artifacts(
             "bucket_seconds": bucket_seconds,
             "price_scale": PRICE_SCALE,
             "missing": missing,
+            "validation": validation,
+            "unresolved_event_count": unresolved,
+            "last_two_sided": previous_quotes,
         },
         "liquidity_buckets": bars,
         "execution_snapshots": snapshots,
