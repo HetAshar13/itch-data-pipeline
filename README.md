@@ -22,6 +22,8 @@ visible price in this snapshot. [Check the five quantities](data_fixtures/liquid
 
 [Watch the 40-second walkthrough (MP4)](https://raw.githubusercontent.com/HetAshar13/itch-data-pipeline/main/reports/linkedin_assets/liquidityiq.mp4) · [See the 25,000-share order](reports/linkedin_assets/liquidityiq_partial.png)
 
+The video switches from buying to selling. A 42,500-share sell order uses all five QQQ bid levels and just two SPY levels in these synthetic snapshots.
+
 Try **25,000** in the Execution Cost Lab. The first three levels supply
 22,500 shares. The fourth supplies the remaining 2,500. With **50,000**
 selected, the estimate of 2.92 basis points above midpoint applies only
